@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer gauge arc -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M30,72 A30,30 0 1,1 78,72"
+        android:strokeWidth="7"
+        android:strokeColor="#48DBB2"
+        android:strokeLineCap="round" />
+    <!-- Hot zone accent arc -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M71,33 A30,30 0 0,1 78,72"
+        android:strokeWidth="7"
+        android:strokeColor="#F59E0B"
+        android:strokeLineCap="round" />
+    <!-- Thermometer needle -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M54,56 L68,40"
+        android:strokeWidth="5"
+        android:strokeColor="#60A5FA"
+        android:strokeLineCap="round" />
+    <!-- Center hub -->
+    <path
+        android:fillColor="#EAF0F7"
+        android:pathData="M54,50 A6,6 0 1,1 53.99,50 Z" />
+    <!-- Base bar -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M38,76 L70,76"
+        android:strokeWidth="4"
+        android:strokeColor="#334155"
+        android:strokeLineCap="round" />
+</vector>

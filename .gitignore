@@ -1,0 +1,43 @@
+# Build outputs & binaries
+output/
+*.exe
+*.apk
+*.aab
+*.pdb
+*.nupkg
+
+# .NET
+bin/
+obj/
+publish/
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+*.jks
+*.keystore
+
+# Node / Python / Misc
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+
+# Private smart-home module (local-only, excluded from public GitHub / Play Store)
+private-smart-home/
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
