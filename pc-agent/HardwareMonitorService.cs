@@ -64,6 +64,7 @@ public sealed class HardwareMonitorService : IDisposable
             ReadCpu(snapshot);
             ReadGpu(snapshot);
             ReadMemory(snapshot);
+            ReadFans(snapshot);
 
             return snapshot;
         }
@@ -153,6 +154,10 @@ public sealed class HardwareMonitorService : IDisposable
         var powers = sensors.Where(x => x.SensorType == SensorType.Power).ToList();
         var power = FindSensorByName(powers, "gpu package", "gpu power", "total board power", "power");
         s.GpuPowerW = RoundNonNegative(power?.Value);
+
+        // Read fan RPM from the SAME selected GPU (never mix GPUs)
+        var gFan = sensors.FirstOrDefault(x => x.SensorType == SensorType.Fan && x.Value.HasValue && x.Value > 0);
+        if (gFan?.Value is float gv && float.IsFinite(gv)) s.GpuFanRpm = (int)Math.Round(gv);
     }
 
     private void ReadMemory(TelemetrySnapshot s)
@@ -176,6 +181,26 @@ public sealed class HardwareMonitorService : IDisposable
             {
                 s.RamTotalGb = Math.Round((double)(u + a), 1);
             }
+        }
+    }
+
+    private void ReadFans(TelemetrySnapshot s)
+    {
+        // Motherboard SuperIO CPU & Case fans (explicit CPU-name match before generic Fan #1 fallback)
+        var mb = _computer.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.Motherboard);
+        if (mb != null)
+        {
+            var fans = mb.SubHardware.SelectMany(sh => sh.Sensors)
+                .Concat(mb.Sensors)
+                .Where(x => x.SensorType == SensorType.Fan && x.Value.HasValue && x.Value > 0)
+                .ToList();
+
+            var cpuFan = FindSensorByName(fans, "cpu fan", "cpu")
+                         ?? FindSensorByName(fans, "fan #1", "fan 1");
+            if (cpuFan?.Value is float cv && float.IsFinite(cv)) s.CpuFanRpm = (int)Math.Round(cv);
+
+            var caseFan = fans.FirstOrDefault(f => f != cpuFan);
+            if (caseFan?.Value is float cfv && float.IsFinite(cfv)) s.CaseFanRpm = (int)Math.Round(cfv);
         }
     }
 

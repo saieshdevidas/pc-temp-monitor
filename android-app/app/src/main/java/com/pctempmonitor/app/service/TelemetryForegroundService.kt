@@ -19,6 +19,7 @@ import com.pctempmonitor.app.ui.MainActivity
 class TelemetryForegroundService : Service() {
 
     private var lastAlertAtMs = 0L
+    private var lastNotifyAtMs = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -47,7 +48,12 @@ class TelemetryForegroundService : Service() {
 
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         TelemetryRepository.onSnapshotCallback = { snap ->
-            nm.notify(LIVE_NOTIFICATION_ID, buildLiveNotification(snap))
+            val now = System.currentTimeMillis()
+            // Throttle notification redraws to >= 4s to save battery while staying live
+            if (now - lastNotifyAtMs >= 4_000L) {
+                lastNotifyAtMs = now
+                nm.notify(LIVE_NOTIFICATION_ID, buildLiveNotification(snap))
+            }
             maybeSendAlert(nm, snap)
         }
         TelemetryRepository.connect()

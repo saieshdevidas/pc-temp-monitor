@@ -8,42 +8,51 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -57,16 +66,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.pctempmonitor.app.data.TelemetryRepository
 import com.pctempmonitor.app.flavor.FlavorSmartHomeSection
+import com.pctempmonitor.app.flavor.FlavorTopBannerAd
 import com.pctempmonitor.app.flavor.SHOW_REMOTE_URL_FIELD
+import com.pctempmonitor.app.flavor.maybeShowStartAd
+import com.pctempmonitor.app.flavor.onFlavorActivityCreated
 import com.pctempmonitor.app.model.AlertThresholds
 import com.pctempmonitor.app.model.ConnectionState
 import com.pctempmonitor.app.model.PairingInfo
+import com.pctempmonitor.app.model.TelemetrySnapshot
 import com.pctempmonitor.app.service.TelemetryForegroundService
 import com.pctempmonitor.app.ui.components.TempLineChart
 
@@ -74,6 +88,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TelemetryRepository.init(this)
+        try {
+            onFlavorActivityCreated(this)
+        } catch (t: Throwable) {
+            android.util.Log.e("PcTempMonitor", "Flavor init failed", t)
+        }
         setContent {
             PcTempTheme {
                 DashboardScreen()
@@ -86,6 +105,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DashboardScreen() {
     val ctx = LocalContext.current
+    val inst = LocalInstrumentColors.current
     val pairing by TelemetryRepository.pairing.collectAsState()
     val state by TelemetryRepository.connectionState.collectAsState()
     val connMode by TelemetryRepository.connectionMode.collectAsState()
@@ -119,7 +139,7 @@ private fun DashboardScreen() {
                 TelemetryForegroundService.start(ctx)
             }
         } else {
-            errorBanner = "Invalid QR code payload."
+            errorBanner = "Invalid QR payload. Re-scan from the PC agent window."
         }
     }
 
@@ -137,35 +157,69 @@ private fun DashboardScreen() {
         }
     }
 
-    // Auto-connect immediately on app launch if already paired
     LaunchedEffect(Unit) {
         if (pairing != null && !active) {
             startMonitoring()
         }
     }
 
+    val statusDotColor by animateColorAsState(
+        targetValue = when (state) {
+            ConnectionState.CONNECTED -> inst.cool
+            ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> inst.warm
+            ConnectionState.AUTH_ERROR -> inst.hot
+            ConnectionState.DISCONNECTED -> inst.mutedInk
+        },
+        animationSpec = tween(250),
+        label = "connDot"
+    )
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                ),
                 title = {
-                    Column {
-                        Text("PC Temp Monitor", fontWeight = FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = when (state) {
-                                ConnectionState.CONNECTED -> "Connected ($connMode) • ${pairing?.name ?: "PC"}"
-                                ConnectionState.CONNECTING -> "Connecting ($connMode)..."
-                                ConnectionState.RECONNECTING -> "Reconnecting..."
-                                ConnectionState.AUTH_ERROR -> "Auth Error — Re-scan QR"
-                                ConnectionState.DISCONNECTED -> "Disconnected"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            pairing?.name ?: "PC Temp Monitor",
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(statusDotColor)
+                            )
+                            Text(
+                                text = when (state) {
+                                    ConnectionState.CONNECTED -> "Live ($connMode)"
+                                    ConnectionState.CONNECTING -> "Connecting"
+                                    ConnectionState.RECONNECTING -> "Reconnecting"
+                                    ConnectionState.AUTH_ERROR -> "Auth failed, re-scan QR"
+                                    ConnectionState.DISCONNECTED -> "Offline"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = inst.mutedInk
+                            )
+                        }
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showManualDialog = true }) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Pair PC")
+                    }
                     IconButton(onClick = { showSettingsDialog = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Alert Settings")
+                        Icon(Icons.Rounded.Tune, contentDescription = "Alert thresholds")
                     }
                 }
             )
@@ -175,108 +229,87 @@ private fun DashboardScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(pad)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = Space.lg)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(Space.md)
         ) {
-            errorBanner?.let { msg ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Text(msg, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
-                }
-            }
-            lastError?.let { msg ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Text(msg, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                }
-            }
+            errorBanner?.let { ErrorNotice(it) }
+            lastError?.let { ErrorNotice(it) }
 
-            // Monitoring + Pairing controls
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Primary controls — >=48dp touch targets
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm)
+            ) {
                 Button(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (active) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primary,
+                        contentColor = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary
+                    ),
                     onClick = {
-                        if (active) TelemetryForegroundService.stop(ctx) else startMonitoring()
+                        if (active) TelemetryForegroundService.stop(ctx)
+                        else maybeShowStartAd(ctx) { startMonitoring() }
                     }
                 ) {
-                    Icon(Icons.Default.Notifications, contentDescription = null)
-                    Spacer(Modifier.padding(horizontal = 3.dp))
-                    Text(if (active) "Stop Live" else "Start Live")
+                    Icon(
+                        imageVector = if (active) Icons.Rounded.NotificationsOff else Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(Space.sm))
+                    Text(if (active) "Stop live" else "Start live", maxLines = 1)
                 }
+
                 OutlinedButton(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, inst.hairline),
                     onClick = {
                         val opts = ScanOptions().apply {
                             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            setPrompt("Scan PC Agent QR Code")
+                            setPrompt("Scan PC Agent QR code")
                             setBeepEnabled(false)
                         }
                         qrLauncher.launch(opts)
                     }
                 ) {
-                    Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                    Spacer(Modifier.padding(horizontal = 3.dp))
-                    Text("Scan QR")
+                    Text("Scan QR", maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
 
-            TextButton(onClick = { showManualDialog = true }) {
-                Text(
-                    if (pairing != null) "Paired: ${pairing!!.ip}:${pairing!!.port} (Edit)"
-                    else "Enter PC IP & Token Manually"
-                )
-            }
+            FlavorTopBannerAd()
 
-            // Metric cards with thermal color coding + usage bars
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard(
-                    modifier = Modifier.weight(1f),
-                    title = "CPU",
-                    primary = snap?.cpuTemp?.let { "${it.toInt()}°C" } ?: "--",
-                    primaryColor = tempColor(snap?.cpuTemp),
-                    progress = snap?.cpuUsage?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) },
-                    secondary = "Usage: ${snap?.cpuUsage?.let { "${it.toInt()}%" } ?: "N/A"}"
-                )
-                MetricCard(
-                    modifier = Modifier.weight(1f),
-                    title = "GPU",
-                    primary = snap?.gpuTemp?.let { "${it.toInt()}°C" } ?: "--",
-                    primaryColor = tempColor(snap?.gpuTemp),
-                    progress = snap?.gpuUsage?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) },
-                    secondary = "Usage: ${snap?.gpuUsage?.let { "${it.toInt()}%" } ?: "N/A"}"
-                )
-            }
+            // Hero Thermal Instrument (replaces equal 2x2 stat cards)
+            ThermalClusterCard(snap = snap)
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard(
-                    modifier = Modifier.weight(1f),
-                    title = "GPU DETAIL",
-                    primary = snap?.gpuPowerW?.let { "${it.toInt()} W" } ?: "--",
-                    primaryColor = MaterialTheme.colorScheme.secondary,
-                    progress = null,
-                    secondary = "Hotspot: ${snap?.gpuHotspot?.let { "${it.toInt()}°C" } ?: "N/A"}\nVRAM: ${
-                        if (snap?.vramUsedMb != null && snap?.vramTotalMb != null)
-                            "${snap!!.vramUsedMb!!.toInt()}/${snap!!.vramTotalMb!!.toInt()} MB"
-                        else snap?.vramUsedMb?.let { "${it.toInt()} MB" } ?: "N/A"
-                    }"
-                )
-                MetricCard(
-                    modifier = Modifier.weight(1f),
-                    title = "RAM",
-                    primary = snap?.ramUsagePercent?.let { "${it.toInt()}%" } ?: "--",
-                    primaryColor = MaterialTheme.colorScheme.primary,
-                    progress = snap?.ramUsagePercent?.let { (it / 100.0).toFloat().coerceIn(0f, 1f) },
-                    secondary = if (snap?.ramUsedGb != null && snap?.ramTotalGb != null)
-                        "${snap!!.ramUsedGb} / ${snap!!.ramTotalGb} GB"
-                    else "N/A"
-                )
-            }
+            // Secondary compact strip: RAM + VRAM/Hotspot summary
+            SystemStripCard(snap = snap)
 
             TempLineChart(points = history)
 
-            // Flavor-specific extension: no-op in commercial, Smart Home panel in personal
+            // Flavor-specific extension (Smart Home in personal, Pro/Guide/Google Home in commercial)
             FlavorSmartHomeSection(snapshot = snap)
 
-            Spacer(Modifier.height(16.dp))
+            if (pairing != null) {
+                TextButton(
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    onClick = { showManualDialog = true }
+                ) {
+                    Text(
+                        "Edit connection (${pairing!!.ip.ifBlank { "remote" }}:${pairing!!.port})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = inst.mutedInk
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(Space.lg))
         }
     }
 
@@ -305,53 +338,183 @@ private fun DashboardScreen() {
 }
 
 @Composable
-private fun tempColor(tempC: Double?): Color = when {
-    tempC == null -> MaterialTheme.colorScheme.onSurface
-    tempC >= 80.0 -> Color(0xFFEF4444)
-    tempC >= 65.0 -> Color(0xFFF59E0B)
-    else -> Color(0xFF48DBB2)
+private fun ErrorNotice(message: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer
+    ) {
+        Text(
+            message,
+            modifier = Modifier.padding(Space.md),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer
+        )
+    }
 }
 
 @Composable
-private fun MetricCard(
-    title: String,
-    primary: String,
-    secondary: String,
-    modifier: Modifier = Modifier,
-    primaryColor: Color = MaterialTheme.colorScheme.onSurface,
-    progress: Float? = null
-) {
-    Card(
-        modifier = modifier,
+private fun ThermalClusterCard(snap: TelemetrySnapshot?) {
+    val inst = LocalInstrumentColors.current
+    val cpuTint by animateColorAsState(thermalColorFor(snap?.cpuTemp), tween(300), label = "cpuTempTint")
+    val gpuTint by animateColorAsState(thermalColorFor(snap?.gpuTemp), tween(300), label = "gpuTempTint")
+    val cpuLoad by animateFloatAsState(((snap?.cpuUsage ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f), tween(450), label = "cpuLoad")
+    val gpuLoad by animateFloatAsState(((snap?.gpuUsage ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f), tween(450), label = "gpuLoad")
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, inst.hairline)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(modifier = Modifier.padding(Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
+                ThermalReadout(
+                    modifier = Modifier.weight(1f),
+                    label = "GPU",
+                    tempText = snap?.gpuTemp?.let { "${it.toInt()}°C" } ?: "--",
+                    tempColor = gpuTint,
+                    usagePct = snap?.gpuUsage?.toInt(),
+                    loadFraction = gpuLoad
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(84.dp)
+                        .background(inst.hairline)
+                )
+                ThermalReadout(
+                    modifier = Modifier.weight(1f),
+                    label = "CPU",
+                    tempText = snap?.cpuTemp?.let { "${it.toInt()}°C" } ?: "--",
+                    tempColor = cpuTint,
+                    usagePct = snap?.cpuUsage?.toInt(),
+                    loadFraction = cpuLoad
+                )
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = inst.hairline)
+
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                InlineMetric("Hotspot", snap?.gpuHotspot?.let { "${it.toInt()}°C" } ?: "--")
+                InlineMetric("Power", snap?.gpuPowerW?.let { "${it.toInt()} W" } ?: "--")
+                InlineMetric(
+                    "VRAM",
+                    if (snap?.vramUsedMb != null && snap.vramTotalMb != null)
+                        "${(snap.vramUsedMb / 1024.0).let { String.format("%.1f", it) }}/${(snap.vramTotalMb / 1024.0).let { String.format("%.0f", it) }}G"
+                    else snap?.vramUsedMb?.let { "${it.toInt()}M" } ?: "--"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThermalReadout(
+    label: String,
+    tempText: String,
+    tempColor: Color,
+    usagePct: Int?,
+    loadFraction: Float,
+    modifier: Modifier = Modifier
+) {
+    val inst = LocalInstrumentColors.current
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = inst.mutedInk)
+            Text(
+                usagePct?.let { "$it%" } ?: "--",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Text(
+            tempText,
+            style = MaterialTheme.typography.displaySmall,
+            color = tempColor,
+            maxLines = 1
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(inst.well)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(loadFraction)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(tempColor)
+            )
+        }
+    }
+}
+
+@Composable
+private fun InlineMetric(label: String, value: String) {
+    val inst = LocalInstrumentColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = inst.mutedInk)
+        Text(value, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun SystemStripCard(snap: TelemetrySnapshot?) {
+    val inst = LocalInstrumentColors.current
+    val ramFraction by animateFloatAsState(
+        targetValue = ((snap?.ramUsagePercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f),
+        animationSpec = tween(450),
+        label = "ramLoad"
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, inst.hairline)
+    ) {
+        Column(
+            modifier = Modifier.padding(Space.lg),
+            verticalArrangement = Arrangement.spacedBy(Space.sm)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Memory", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (snap?.ramUsedGb != null && snap.ramTotalGb != null)
+                        "${snap.ramUsedGb} / ${snap.ramTotalGb} GB (${snap.ramUsagePercent?.toInt() ?: 0}%)"
+                    else snap?.ramUsagePercent?.let { "${it.toInt()}%" } ?: "--",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = inst.mutedInk
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(inst.well)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(primaryColor)
-                )
-                Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text(primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = primaryColor)
-            if (progress != null) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = primaryColor,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        .fillMaxWidth(ramFraction)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(MaterialTheme.colorScheme.primary)
                 )
             }
-            Text(secondary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -371,29 +534,43 @@ private fun ManualPairDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pair PC Agent") },
+        title = { Text("Pair PC agent") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 if (SHOW_REMOTE_URL_FIELD) {
                     OutlinedTextField(
                         value = remoteUrl,
                         onValueChange = { remoteUrl = it },
-                        label = { Text("Remote URL (wss://... optional)") }
+                        label = { Text("Remote URL (optional)") },
+                        placeholder = { Text("wss://example.com") },
+                        singleLine = true
                     )
                 }
-                OutlinedTextField(value = ip, onValueChange = { ip = it }, label = { Text("PC Local Wi-Fi IP") })
+                OutlinedTextField(
+                    value = ip,
+                    onValueChange = { ip = it },
+                    label = { Text("Local Wi-Fi IP") },
+                    singleLine = true
+                )
                 OutlinedTextField(
                     value = port,
                     onValueChange = { port = it },
                     isError = port.isNotBlank() && !validPort,
-                    label = { Text("Port (1–65535)") }
+                    label = { Text("Port") },
+                    singleLine = true
                 )
-                OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Pairing Token") })
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it },
+                    label = { Text("Pairing token") },
+                    singleLine = true
+                )
             }
         },
         confirmButton = {
             Button(
                 enabled = (ip.isNotBlank() || remoteUrl.isNotBlank()) && token.isNotBlank() && (ip.isBlank() || validPort),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                 onClick = {
                     onSave(
                         PairingInfo(
@@ -404,9 +581,7 @@ private fun ManualPairDialog(
                         )
                     )
                 }
-            ) {
-                Text("Connect")
-            }
+            ) { Text("Connect") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
@@ -425,22 +600,22 @@ private fun AlertSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Alert Thresholds") },
+        title = { Text("Alert thresholds") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Enable thermal alerts")
+                    Text("Thermal alerts", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = enabled, onCheckedChange = { enabled = it })
                 }
-                Text("GPU Temp alert: ${gpuTemp.toInt()}°C")
+                Text("GPU temperature: ${gpuTemp.toInt()}°C", style = MaterialTheme.typography.labelMedium)
                 Slider(value = gpuTemp, onValueChange = { gpuTemp = it }, valueRange = 60f..100f)
-                Text("CPU Temp alert: ${cpuTemp.toInt()}°C")
+                Text("CPU temperature: ${cpuTemp.toInt()}°C", style = MaterialTheme.typography.labelMedium)
                 Slider(value = cpuTemp, onValueChange = { cpuTemp = it }, valueRange = 60f..105f)
-                Text("GPU Load alert: ${gpuLoad.toInt()}%")
+                Text("GPU load: ${gpuLoad.toInt()}%", style = MaterialTheme.typography.labelMedium)
                 Slider(value = gpuLoad, onValueChange = { gpuLoad = it }, valueRange = 50f..100f)
             }
         },

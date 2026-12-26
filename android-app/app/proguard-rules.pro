@@ -1,1 +1,11 @@
 -keep class com.pctempmonitor.app.model.** { *; }
+-keep class com.pctempmonitor.app.service.** { *; }
+-keep class com.pctempmonitor.app.flavor.** { *; }
+-keep class com.pctempmonitor.app.smarthome.** { *; }
+-keep class com.google.home.** { *; }
+-keepattributes Signature, *Annotation*
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn com.google.zxing.**
+-dontwarn com.android.billingclient.**
+-dontwarn com.google.home.**

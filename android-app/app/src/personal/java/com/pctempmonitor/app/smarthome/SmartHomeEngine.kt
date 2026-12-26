@@ -47,7 +47,11 @@ class SmartHomeEngine(var config: SmartHomeConfig = SmartHomeConfig()) {
 
     fun statusSummary(snap: TelemetrySnapshot, nowSec: Long): String {
         val desired = targetFanSpeed(snap)
-        val lbl = if (desired == 6) "B" else "$desired"
+        val lbl = when (desired) {
+            0 -> "OFF"
+            6 -> "B"
+            else -> "$desired"
+        }
         if (desired == currentFanSpeed) {
             return "Holding Speed $lbl"
         }
@@ -66,25 +70,32 @@ class SmartHomeEngine(var config: SmartHomeConfig = SmartHomeConfig()) {
         return "Target Speed $lbl"
     }
 
-    fun targetFanSpeed(snap: TelemetrySnapshot): Int {
+    fun targetFanSpeed(snap: TelemetrySnapshot, roomTempC: Double? = null): Int {
         val gTemp = snap.gpuTemp
         val cTemp = snap.cpuTemp
-        val gUse = snap.gpuUsage
-        val cUse = snap.cpuUsage
+        val candidates = mutableListOf<Double>()
+        if (gTemp != null) candidates.add(gTemp)
+        if (cTemp != null) candidates.add(cTemp - 5.0)
+        val rawEff = candidates.maxOrNull() ?: return 0
 
-        if (gTemp != null && gTemp > config.heavyMaxGpuTemp) return 6 // Boost (B)
-        if (gTemp != null && gTemp >= config.warmMaxGpuTemp) return 5
-        if (gTemp != null && gTemp >= config.moderateMaxGpuTemp) return 4
-
-        val highLoad = (gUse != null && gUse > config.moderateMinLoadPercent) ||
-            (cUse != null && cUse > config.moderateMinLoadPercent)
-        if ((gTemp != null && gTemp >= config.idleMaxGpuTemp) ||
-            (cTemp != null && cTemp >= config.idleMaxCpuTemp) ||
-            highLoad
-        ) {
-            return 3
+        // Room temp tuning from AC sensor: cool room lowers fan speed, warm room bumps slightly
+        val roomAdjust = when {
+            roomTempC == null -> 0.0
+            roomTempC <= 25.0 -> -3.0
+            roomTempC >= 30.0 -> 3.0
+            else -> 0.0
         }
-        return 2
+        val eff = rawEff + roomAdjust
+
+        return when {
+            eff >= 85.0 -> 6 // B (Boost)
+            eff >= 80.0 -> 5
+            eff >= 74.0 -> 4
+            eff >= 68.0 -> 3
+            eff >= 62.0 -> 2
+            eff >= 55.0 -> 1
+            else -> 0        // OFF
+        }
     }
 
     fun evaluate(snap: TelemetrySnapshot, nowSec: Long): SmartHomeDecision {

@@ -47,11 +47,16 @@ object AtombergClient {
         speed: Int
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val clamped = speed.coerceIn(1, 6)
+            val clamped = speed.coerceIn(0, 6)
             var accessToken = cachedAccessToken ?: fetchAccessToken(apiKey, refreshToken)
+            val cmd = if (clamped == 0) {
+                JSONObject().put("power", false)
+            } else {
+                JSONObject().put("power", true).put("speed", clamped)
+            }
             val payload = JSONObject()
                 .put("device_id", deviceId)
-                .put("command", JSONObject().put("power", true).put("speed", clamped))
+                .put("command", cmd)
                 .toString()
 
             repeat(2) { attempt ->

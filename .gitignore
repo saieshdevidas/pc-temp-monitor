@@ -20,6 +20,8 @@ local.properties
 captures/
 *.jks
 *.keystore
+keystore/
+keystore.properties
 
 # Node / Python / Misc
 node_modules/

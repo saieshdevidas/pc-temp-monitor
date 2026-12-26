@@ -28,6 +28,15 @@ public sealed class TelemetrySnapshot
     [JsonPropertyName("gpu_power_w")]
     public double? GpuPowerW { get; set; }
 
+    [JsonPropertyName("cpu_fan_rpm")]
+    public int? CpuFanRpm { get; set; }
+
+    [JsonPropertyName("gpu_fan_rpm")]
+    public int? GpuFanRpm { get; set; }
+
+    [JsonPropertyName("case_fan_rpm")]
+    public int? CaseFanRpm { get; set; }
+
     [JsonPropertyName("ram_usage_percent")]
     public double? RamUsagePercent { get; set; }
 

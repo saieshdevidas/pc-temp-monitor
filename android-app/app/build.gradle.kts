@@ -32,12 +32,12 @@ fun envEsc(key: String, default: String = ""): String =
 
 android {
     namespace = "com.pctempmonitor.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.pctempmonitor.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -62,11 +62,33 @@ android {
         }
     }
 
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.exists()) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
-            // Signed with debug config locally so commercialRelease APK is immediately installable for testing
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = if (keystorePropsFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -81,12 +103,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -108,6 +133,18 @@ dependencies {
     // Offline QR scanner
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.3")
+
+    // AdMob ads, UMP consent & Play Billing ONLY in commercial flavor (personal stays ad-free & unlocked)
+    "commercialImplementation"("com.google.android.gms:play-services-ads:23.6.0")
+    "commercialImplementation"("com.google.android.ump:user-messaging-platform:3.1.0")
+    "commercialImplementation"("com.android.billingclient:billing-ktx:8.0.0")
+
+    // Google Home APIs SDK (local Maven from home.android.sdk_1_12_0.zip) — shared by both flavors
+    implementation("com.google.android.gms:play-services-home:17.12.0")
+    implementation("com.google.android.gms:play-services-home-types:17.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
@@ -146,3 +183,20 @@ registerExportTask(
     "debug",
     "app-personal-debug.apk"
 )
+
+tasks.register("exportCommercialBundle") {
+    dependsOn("bundleCommercialRelease")
+    doLast {
+        if (!rootProject.file("keystore.properties").exists()) {
+            throw GradleException("Release keystore.properties missing — refusing to export debug-signed AAB for Play Store.")
+        }
+        exportDir.mkdirs()
+        val src = layout.buildDirectory.file("outputs/bundle/commercialRelease/app-commercial-release.aab").get().asFile
+        if (!src.exists()) {
+            throw GradleException("Expected AAB not found: ${src.absolutePath}")
+        }
+        val dest = File(exportDir, "pc-monitor-commercial.aab")
+        src.copyTo(dest, overwrite = true)
+        println("Exported signed Play Store AAB -> ${dest.name}")
+    }
+}

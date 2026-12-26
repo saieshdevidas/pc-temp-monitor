@@ -40,7 +40,7 @@ object TelemetryRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder()
-        .pingInterval(15, TimeUnit.SECONDS)
+        .pingInterval(30, TimeUnit.SECONDS)
         .connectTimeout(5, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -165,7 +165,7 @@ object TelemetryRepository {
             return
         }
         val tryRemote = remoteWs != null && (info.ip.isBlank() || reconnectAttempt % 2 == 0)
-        val targetUrl = if (tryRemote) remoteWs!! else info.toLanWsUrl()
+        val targetUrl = if (tryRemote) remoteWs else info.toLanWsUrl()
         _connectionMode.value = if (tryRemote) "REMOTE (TLS)" else "LAN"
 
         val req = Request.Builder()
