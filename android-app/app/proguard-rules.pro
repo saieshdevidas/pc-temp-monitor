@@ -3,9 +3,13 @@
 -keep class com.pctempmonitor.app.flavor.** { *; }
 -keep class com.pctempmonitor.app.smarthome.** { *; }
 -keep class com.google.home.** { *; }
--keepattributes Signature, *Annotation*
+-keep class com.google.android.gms.home.** { *; }
+-keep class com.google.android.gms.internal.home.** { *; }
+-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn com.google.zxing.**
 -dontwarn com.android.billingclient.**
 -dontwarn com.google.home.**
+-dontwarn com.google.android.gms.home.**
+-dontwarn com.google.android.gms.internal.home.**

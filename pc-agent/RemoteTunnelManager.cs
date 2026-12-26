@@ -29,10 +29,19 @@ public sealed partial class RemoteTunnelManager : IDisposable
         _localPort = localPort;
     }
 
+    public static string ManagedCloudflaredPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "PcTempAgent",
+        "cloudflared.exe");
+
+    private const string OfficialCloudflaredUrl =
+        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe";
+
     public static string? FindCloudflaredPath()
     {
         var candidates = new[]
         {
+            ManagedCloudflaredPath,
             @"C:\Program Files (x86)\cloudflared\cloudflared.exe",
             @"C:\Program Files\cloudflared\cloudflared.exe"
         };
@@ -55,6 +64,64 @@ public sealed partial class RemoteTunnelManager : IDisposable
             }
         }
         return null;
+    }
+
+    public async Task<(bool Ok, string? Error)> EnsureCloudflaredInstalledAsync(Action<string>? onProgress = null)
+    {
+        if (FindCloudflaredPath() != null) return (true, null);
+
+        try
+        {
+            var dir = Path.GetDirectoryName(ManagedCloudflaredPath)!;
+            Directory.CreateDirectory(dir);
+            var tmpPath = ManagedCloudflaredPath + ".tmp";
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("PcTempAgent/1.4");
+            using var resp = await http.GetAsync(OfficialCloudflaredUrl, HttpCompletionOption.ResponseHeadersRead);
+            resp.EnsureSuccessStatusCode();
+
+            var total = resp.Content.Headers.ContentLength;
+            await using var src = await resp.Content.ReadAsStreamAsync();
+            await using (var dst = File.Create(tmpPath))
+            {
+                var buffer = new byte[81920];
+                long readTotal = 0;
+                int lastPct = -1;
+                int n;
+                while ((n = await src.ReadAsync(buffer)) > 0)
+                {
+                    await dst.WriteAsync(buffer.AsMemory(0, n));
+                    readTotal += n;
+                    if (total is > 0)
+                    {
+                        var pct = (int)Math.Clamp(readTotal * 100 / total.Value, 0, 100);
+                        if (pct != lastPct && (pct % 5 == 0 || pct == 100))
+                        {
+                            lastPct = pct;
+                            onProgress?.Invoke($"Downloading cloudflared ({pct}%)...");
+                        }
+                    }
+                    else
+                    {
+                        onProgress?.Invoke($"Downloading cloudflared ({readTotal / (1024 * 1024)} MB)...");
+                    }
+                }
+            }
+
+            File.Move(tmpPath, ManagedCloudflaredPath, overwrite: true);
+            return (true, null);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                var tmpPath = ManagedCloudflaredPath + ".tmp";
+                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+            }
+            catch { }
+            return (false, ex.Message);
+        }
     }
 
     public bool StartTunnel(string? configuredRemoteUrl = null)

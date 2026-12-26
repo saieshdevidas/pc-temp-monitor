@@ -256,6 +256,14 @@ fun FlavorSmartHomeSection(snapshot: TelemetrySnapshot?) {
     val isPro by isProFlow.collectAsState()
     var billingConnected by remember { mutableStateOf(false) }
     var billingMessage by remember { mutableStateOf<String?>(null) }
+    var hasEverConnected by remember { mutableStateOf(prefs.getBoolean("has_ever_connected", false)) }
+
+    LaunchedEffect(snapshot) {
+        if (snapshot != null && !hasEverConnected) {
+            hasEverConnected = true
+            prefs.edit().putBoolean("has_ever_connected", true).apply()
+        }
+    }
 
     fun unlockPro() {
         isProFlow.value = true
@@ -357,7 +365,7 @@ fun FlavorSmartHomeSection(snapshot: TelemetrySnapshot?) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        if (snapshot == null) {
+        if (!hasEverConnected && snapshot == null) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -393,7 +401,10 @@ fun FlavorSmartHomeSection(snapshot: TelemetrySnapshot?) {
             val ghAcName by GoogleHomeManager.acName.collectAsState()
             val ghAcIsOn by GoogleHomeManager.acIsOn.collectAsState()
             val ghAcTarget by GoogleHomeManager.acTargetTempC.collectAsState()
+            val ghAcMin by GoogleHomeManager.acMinTempC.collectAsState()
+            val ghAcMax by GoogleHomeManager.acMaxTempC.collectAsState()
             val ghDevices by GoogleHomeManager.deviceNames.collectAsState()
+            var desiredTemp by remember(ghAcTarget) { mutableStateOf((ghAcTarget ?: 24).coerceIn(ghAcMin, ghAcMax)) }
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -495,27 +506,39 @@ fun FlavorSmartHomeSection(snapshot: TelemetrySnapshot?) {
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(Space.sm)
+                                horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                listOf(22, 24, 26, 28).forEach { t ->
-                                    val selected = ghAcTarget == t
-                                    if (selected) {
-                                        Button(
-                                            modifier = Modifier.weight(1f).height(42.dp),
-                                            shape = RoundedCornerShape(10.dp),
-                                            contentPadding = PaddingValues(0.dp),
-                                            onClick = { GoogleHomeManager.setAcCoolTemp(t) }
-                                        ) { Text("${t}°", maxLines = 1, fontWeight = FontWeight.SemiBold) }
-                                    } else {
-                                        OutlinedButton(
-                                            modifier = Modifier.weight(1f).height(42.dp),
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, inst.hairline),
-                                            contentPadding = PaddingValues(0.dp),
-                                            onClick = { GoogleHomeManager.setAcCoolTemp(t) }
-                                        ) { Text("${t}°", maxLines = 1, color = MaterialTheme.colorScheme.onSurface) }
-                                    }
-                                }
+                                OutlinedButton(
+                                    modifier = Modifier.height(44.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, inst.hairline),
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    onClick = { desiredTemp = (desiredTemp - 1).coerceIn(ghAcMin, ghAcMax) }
+                                ) { Text("−", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) }
+
+                                Text(
+                                    text = "${desiredTemp}°C",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+
+                                OutlinedButton(
+                                    modifier = Modifier.height(44.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, inst.hairline),
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    onClick = { desiredTemp = (desiredTemp + 1).coerceIn(ghAcMin, ghAcMax) }
+                                ) { Text("+", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) }
+
+                                Button(
+                                    modifier = Modifier.height(44.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 18.dp),
+                                    onClick = { GoogleHomeManager.setAcCoolTemp(desiredTemp) }
+                                ) { Text("Set", maxLines = 1) }
                             }
                         }
 

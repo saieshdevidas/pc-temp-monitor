@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.pctempmonitor.app.BuildConfig
 import com.pctempmonitor.app.model.AlertThresholds
+import com.pctempmonitor.app.model.AppThemeMode
 import com.pctempmonitor.app.model.ConnectionState
+import com.pctempmonitor.app.model.NotificationPrefs
 import com.pctempmonitor.app.model.PairingInfo
 import com.pctempmonitor.app.model.TelemetryPoint
 import com.pctempmonitor.app.model.TelemetrySnapshot
@@ -36,6 +38,16 @@ object TelemetryRepository {
     private const val KEY_MAX_GPU_TEMP = "alert_max_gpu_temp"
     private const val KEY_MAX_CPU_TEMP = "alert_max_cpu_temp"
     private const val KEY_MAX_GPU_LOAD = "alert_max_gpu_load"
+    private const val KEY_THEME_MODE = "ui_theme_mode"
+    private const val KEY_NOTIF_CPU_TEMP = "notif_cpu_temp"
+    private const val KEY_NOTIF_CPU_USAGE = "notif_cpu_usage"
+    private const val KEY_NOTIF_GPU_TEMP = "notif_gpu_temp"
+    private const val KEY_NOTIF_GPU_USAGE = "notif_gpu_usage"
+    private const val KEY_NOTIF_HOTSPOT = "notif_hotspot"
+    private const val KEY_NOTIF_POWER = "notif_power"
+    private const val KEY_NOTIF_VRAM = "notif_vram"
+    private const val KEY_NOTIF_RAM = "notif_ram"
+    private const val KEY_NOTIF_FANS = "notif_fans"
     private const val HISTORY_WINDOW_MS = 60_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -71,6 +83,12 @@ object TelemetryRepository {
     private val _thresholds = MutableStateFlow(AlertThresholds())
     val thresholds: StateFlow<AlertThresholds> = _thresholds.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(AppThemeMode.SYSTEM)
+    val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
+
+    private val _notifPrefs = MutableStateFlow(NotificationPrefs())
+    val notifPrefs: StateFlow<NotificationPrefs> = _notifPrefs.asStateFlow()
+
     private val _monitoringActive = MutableStateFlow(false)
     val monitoringActive: StateFlow<Boolean> = _monitoringActive.asStateFlow()
 
@@ -100,6 +118,21 @@ object TelemetryRepository {
             maxCpuTempC = p.getInt(KEY_MAX_CPU_TEMP, 90),
             maxGpuLoadPct = p.getInt(KEY_MAX_GPU_LOAD, 98)
         )
+
+        val savedTheme = p.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.name)
+        _themeMode.value = AppThemeMode.entries.firstOrNull { it.name == savedTheme } ?: AppThemeMode.SYSTEM
+
+        _notifPrefs.value = NotificationPrefs(
+            showCpuTemp = p.getBoolean(KEY_NOTIF_CPU_TEMP, true),
+            showCpuUsage = p.getBoolean(KEY_NOTIF_CPU_USAGE, true),
+            showGpuTemp = p.getBoolean(KEY_NOTIF_GPU_TEMP, true),
+            showGpuUsage = p.getBoolean(KEY_NOTIF_GPU_USAGE, true),
+            showHotspot = p.getBoolean(KEY_NOTIF_HOTSPOT, true),
+            showPower = p.getBoolean(KEY_NOTIF_POWER, true),
+            showVram = p.getBoolean(KEY_NOTIF_VRAM, true),
+            showRam = p.getBoolean(KEY_NOTIF_RAM, true),
+            showFans = p.getBoolean(KEY_NOTIF_FANS, false)
+        )
     }
 
     private val _connectionMode = MutableStateFlow("DISCONNECTED")
@@ -123,6 +156,26 @@ object TelemetryRepository {
             ?.putInt(KEY_MAX_GPU_TEMP, t.maxGpuTempC)
             ?.putInt(KEY_MAX_CPU_TEMP, t.maxCpuTempC)
             ?.putInt(KEY_MAX_GPU_LOAD, t.maxGpuLoadPct)
+            ?.apply()
+    }
+
+    fun saveThemeMode(mode: AppThemeMode) {
+        _themeMode.value = mode
+        prefs?.edit()?.putString(KEY_THEME_MODE, mode.name)?.apply()
+    }
+
+    fun saveNotificationPrefs(np: NotificationPrefs) {
+        _notifPrefs.value = np
+        prefs?.edit()
+            ?.putBoolean(KEY_NOTIF_CPU_TEMP, np.showCpuTemp)
+            ?.putBoolean(KEY_NOTIF_CPU_USAGE, np.showCpuUsage)
+            ?.putBoolean(KEY_NOTIF_GPU_TEMP, np.showGpuTemp)
+            ?.putBoolean(KEY_NOTIF_GPU_USAGE, np.showGpuUsage)
+            ?.putBoolean(KEY_NOTIF_HOTSPOT, np.showHotspot)
+            ?.putBoolean(KEY_NOTIF_POWER, np.showPower)
+            ?.putBoolean(KEY_NOTIF_VRAM, np.showVram)
+            ?.putBoolean(KEY_NOTIF_RAM, np.showRam)
+            ?.putBoolean(KEY_NOTIF_FANS, np.showFans)
             ?.apply()
     }
 
@@ -157,7 +210,12 @@ object TelemetryRepository {
             ConnectionState.RECONNECTING
         }
 
-        val remoteWs = if (BuildConfig.SMART_HOME_ENABLED) info.toRemoteWsUrl() else null
+        val candidateRemote = info.toRemoteWsUrl()
+        val remoteWs = when {
+            BuildConfig.SMART_HOME_ENABLED -> candidateRemote
+            candidateRemote != null && isAllowedPublicTunnelUrl(candidateRemote) -> candidateRemote
+            else -> null
+        }
         if (remoteWs == null && info.ip.isBlank()) {
             shouldReconnect = false
             _lastError.value = "Local Wi-Fi IP required for this build"
@@ -224,6 +282,15 @@ object TelemetryRepository {
                 }
             }
         })
+    }
+
+    private fun isAllowedPublicTunnelUrl(url: String): Boolean {
+        return try {
+            val host = java.net.URI(url).host?.lowercase() ?: return false
+            host.endsWith(".trycloudflare.com")
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun appendHistory(snap: TelemetrySnapshot) {

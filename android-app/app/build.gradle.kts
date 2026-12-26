@@ -97,6 +97,12 @@ android {
         debug {
             isDebuggable = true
         }
+        create("personalShrunk") {
+            initWith(getByName("release"))
+            // Explicitly use debug keystore so SHA-1 matches Google Cloud OAuth Client for com.pctempmonitor.app.personal
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
@@ -123,7 +129,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
@@ -175,6 +180,13 @@ registerExportTask(
     "commercial",
     "release",
     "app-commercial-release.apk"
+)
+registerExportTask(
+    "exportPersonalRelease",
+    "assemblePersonalPersonalShrunk",
+    "personal",
+    "personalShrunk",
+    "app-personal-personalShrunk.apk"
 )
 registerExportTask(
     "exportPersonalDebug",

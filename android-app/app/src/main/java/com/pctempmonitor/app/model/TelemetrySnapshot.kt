@@ -2,6 +2,24 @@ package com.pctempmonitor.app.model
 
 import org.json.JSONObject
 
+enum class AppThemeMode(val label: String) {
+    SYSTEM("System"),
+    DARK("Dark"),
+    LIGHT("Light")
+}
+
+data class NotificationPrefs(
+    val showCpuTemp: Boolean = true,
+    val showCpuUsage: Boolean = true,
+    val showGpuTemp: Boolean = true,
+    val showGpuUsage: Boolean = true,
+    val showHotspot: Boolean = true,
+    val showPower: Boolean = true,
+    val showVram: Boolean = true,
+    val showRam: Boolean = true,
+    val showFans: Boolean = false
+)
+
 data class TelemetrySnapshot(
     val cpuTemp: Double? = null,
     val cpuUsage: Double? = null,
@@ -23,28 +41,69 @@ data class TelemetrySnapshot(
     val timestamp: String? = null,
     val receivedAtMs: Long = System.currentTimeMillis()
 ) {
-    fun compactNotificationLine(): String {
-        val cTemp = cpuTemp?.let { "${it.toInt()}°C" } ?: "--"
-        val cUse = cpuUsage?.let { "${it.toInt()}%" } ?: "--"
-        val gTemp = gpuTemp?.let { "${it.toInt()}°C" } ?: "--"
-        val gUse = gpuUsage?.let { "${it.toInt()}%" } ?: "--"
-        return "CPU: $cTemp ($cUse)  |  GPU: $gTemp ($gUse)"
+    fun compactNotificationLine(prefs: NotificationPrefs = NotificationPrefs()): String {
+        val parts = mutableListOf<String>()
+        if (prefs.showCpuTemp || prefs.showCpuUsage) {
+            val temp = if (prefs.showCpuTemp) cpuTemp?.let { "${it.toInt()}°C" } ?: "--" else null
+            val use = if (prefs.showCpuUsage) cpuUsage?.let { "${it.toInt()}%" } ?: "--" else null
+            val body = listOfNotNull(temp, use?.let { if (temp != null) "($it)" else it }).joinToString(" ")
+            parts.add("CPU $body")
+        }
+        if (prefs.showGpuTemp || prefs.showGpuUsage) {
+            val temp = if (prefs.showGpuTemp) gpuTemp?.let { "${it.toInt()}°C" } ?: "--" else null
+            val use = if (prefs.showGpuUsage) gpuUsage?.let { "${it.toInt()}%" } ?: "--" else null
+            val body = listOfNotNull(temp, use?.let { if (temp != null) "($it)" else it }).joinToString(" ")
+            parts.add("GPU $body")
+        }
+        if (parts.isEmpty()) {
+            if (prefs.showRam) parts.add("RAM ${ramUsagePercent?.let { "${it.toInt()}%" } ?: "--"}")
+            if (prefs.showPower) parts.add("GPU ${gpuPowerW?.let { "${it.toInt()}W" } ?: "--"}")
+            if (prefs.showHotspot) parts.add("Hotspot ${gpuHotspot?.let { "${it.toInt()}°C" } ?: "--"}")
+        }
+        return if (parts.isNotEmpty()) parts.joinToString("  |  ") else "PC monitoring active"
     }
 
-    fun expandedNotificationText(): String {
-        val lines = mutableListOf<String>()
-        lines.add(compactNotificationLine())
-        val hot = gpuHotspot?.let { "${it.toInt()}°C" } ?: "N/A"
-        val pwr = gpuPowerW?.let { "${it.toInt()}W" } ?: "N/A"
-        lines.add("Hotspot: $hot  •  GPU Power: $pwr")
-        val vram = if (vramUsedMb != null && vramTotalMb != null) {
-            "${vramUsedMb.toInt()} / ${vramTotalMb.toInt()} MB"
-        } else {
-            vramUsedMb?.let { "${it.toInt()} MB" } ?: "N/A"
+    fun compactNotificationSubtext(prefs: NotificationPrefs = NotificationPrefs()): String {
+        val extras = mutableListOf<String>()
+        if (prefs.showHotspot) gpuHotspot?.let { extras.add("Hot ${it.toInt()}°C") }
+        if (prefs.showPower) gpuPowerW?.let { extras.add("${it.toInt()}W") }
+        if (prefs.showRam) ramUsagePercent?.let { extras.add("RAM ${it.toInt()}%") }
+        if (extras.isEmpty() && prefs.showVram && vramUsedMb != null) {
+            extras.add("VRAM ${(vramUsedMb / 1024.0).let { String.format("%.1f", it) }}G")
         }
-        val ram = ramUsagePercent?.let { "${it.toInt()}%" } ?: "N/A"
-        lines.add("VRAM: $vram  •  RAM: $ram")
-        return lines.joinToString("\n")
+        return if (extras.isNotEmpty()) extras.joinToString("  |  ") else "Monitoring active"
+    }
+
+    fun expandedNotificationText(prefs: NotificationPrefs = NotificationPrefs()): String {
+        val lines = mutableListOf<String>()
+
+        val gpuExtras = mutableListOf<String>()
+        if (prefs.showHotspot) gpuExtras.add("Hotspot ${gpuHotspot?.let { "${it.toInt()}°C" } ?: "--"}")
+        if (prefs.showPower) gpuExtras.add("Power ${gpuPowerW?.let { "${it.toInt()}W" } ?: "--"}")
+        if (gpuExtras.isNotEmpty()) lines.add(gpuExtras.joinToString("  |  "))
+
+        val memExtras = mutableListOf<String>()
+        if (prefs.showVram) {
+            val vram = if (vramUsedMb != null && vramTotalMb != null) {
+                "${vramUsedMb.toInt()}/${vramTotalMb.toInt()} MB"
+            } else {
+                vramUsedMb?.let { "${it.toInt()} MB" } ?: "--"
+            }
+            memExtras.add("VRAM $vram")
+        }
+        if (prefs.showRam) memExtras.add("RAM ${ramUsagePercent?.let { "${it.toInt()}%" } ?: "--"}")
+        if (memExtras.isNotEmpty()) lines.add(memExtras.joinToString("  |  "))
+
+        if (prefs.showFans) {
+            val fanParts = listOfNotNull(
+                cpuFanRpm?.let { "CPU $it" },
+                gpuFanRpm?.let { "GPU $it" },
+                caseFanRpm?.let { "Case $it" }
+            )
+            if (fanParts.isNotEmpty()) lines.add("Fans (RPM): ${fanParts.joinToString("  |  ")}")
+        }
+
+        return if (lines.isNotEmpty()) lines.joinToString("\n") else compactNotificationLine(prefs)
     }
 
     companion object {

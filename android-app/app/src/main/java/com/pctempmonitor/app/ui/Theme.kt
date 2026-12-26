@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pctempmonitor.app.model.AppThemeMode
 
 // Layer 1: Primitive palette (Anodized Graphite + Alabaster + Thermal Spectrum)
 private object Palette {
@@ -223,8 +224,15 @@ private val InstrumentShapes = Shapes(
 )
 
 @Composable
-fun PcTempTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun PcTempTheme(
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    content: @Composable () -> Unit
+) {
+    val dark = when (themeMode) {
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+    }
     val colors = if (dark) DarkColors else LightColors
     val instrument = if (dark) DarkInstrument else LightInstrument
     CompositionLocalProvider(LocalInstrumentColors provides instrument) {

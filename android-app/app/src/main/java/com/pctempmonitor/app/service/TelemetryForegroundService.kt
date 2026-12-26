@@ -35,6 +35,12 @@ class TelemetryForegroundService : Service() {
             return START_NOT_STICKY
         }
 
+        if (intent?.action == ACTION_REFRESH) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(LIVE_NOTIFICATION_ID, buildLiveNotification(TelemetryRepository.snapshot.value))
+            return START_STICKY
+        }
+
         val initial = buildLiveNotification(TelemetryRepository.snapshot.value)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -109,14 +115,22 @@ class TelemetryForegroundService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val title = snap?.compactNotificationLine() ?: "Connecting to PC Agent..."
-        val bigText = snap?.expandedNotificationText() ?: "Waiting for telemetry stream over local Wi-Fi."
+        val prefs = TelemetryRepository.notifPrefs.value
+        val title = snap?.compactNotificationLine(prefs) ?: "Connecting to PC agent"
+        val subText = snap?.compactNotificationSubtext(prefs) ?: "Waiting for stream"
+        val bigText = snap?.expandedNotificationText(prefs) ?: subText
+        val peakTemp = listOfNotNull(snap?.gpuTemp, snap?.cpuTemp).maxOrNull() ?: 0.0
+        val tintColor = when {
+            peakTemp >= 80.0 -> 0xFFF43F5E.toInt()
+            peakTemp >= 65.0 -> 0xFFF59E0B.toInt()
+            else -> 0xFF34D399.toInt()
+        }
 
         return NotificationCompat.Builder(this, CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_stat_temp)
-            .setColor(0xFF48DBB2.toInt())
+            .setColor(tintColor)
             .setContentTitle(title)
-            .setContentText(if (snap != null) "Expand for Hotspot, VRAM & Power" else bigText)
+            .setContentText(subText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -165,6 +179,7 @@ class TelemetryForegroundService : Service() {
         const val ALERT_NOTIFICATION_ID = 1002
         const val ACTION_START = "com.pctempmonitor.app.START"
         const val ACTION_STOP = "com.pctempmonitor.app.STOP"
+        const val ACTION_REFRESH = "com.pctempmonitor.app.REFRESH"
         private const val ALERT_COOLDOWN_MS = 120_000L
 
         fun start(context: Context) {
@@ -172,6 +187,14 @@ class TelemetryForegroundService : Service() {
                 action = ACTION_START
             }
             context.startForegroundService(intent)
+        }
+
+        fun refreshNow(context: Context) {
+            if (!TelemetryRepository.monitoringActive.value) return
+            val intent = Intent(context, TelemetryForegroundService::class.java).apply {
+                action = ACTION_REFRESH
+            }
+            context.startService(intent)
         }
 
         fun stop(context: Context) {

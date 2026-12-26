@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -78,7 +79,9 @@ import com.pctempmonitor.app.flavor.SHOW_REMOTE_URL_FIELD
 import com.pctempmonitor.app.flavor.maybeShowStartAd
 import com.pctempmonitor.app.flavor.onFlavorActivityCreated
 import com.pctempmonitor.app.model.AlertThresholds
+import com.pctempmonitor.app.model.AppThemeMode
 import com.pctempmonitor.app.model.ConnectionState
+import com.pctempmonitor.app.model.NotificationPrefs
 import com.pctempmonitor.app.model.PairingInfo
 import com.pctempmonitor.app.model.TelemetrySnapshot
 import com.pctempmonitor.app.service.TelemetryForegroundService
@@ -94,7 +97,8 @@ class MainActivity : ComponentActivity() {
             android.util.Log.e("PcTempMonitor", "Flavor init failed", t)
         }
         setContent {
-            PcTempTheme {
+            val themeMode by TelemetryRepository.themeMode.collectAsState()
+            PcTempTheme(themeMode = themeMode) {
                 DashboardScreen()
             }
         }
@@ -114,6 +118,8 @@ private fun DashboardScreen() {
     val history by TelemetryRepository.history.collectAsState()
     val active by TelemetryRepository.monitoringActive.collectAsState()
     val thresholds by TelemetryRepository.thresholds.collectAsState()
+    val themeMode by TelemetryRepository.themeMode.collectAsState()
+    val notifPrefs by TelemetryRepository.notifPrefs.collectAsState()
 
     var showManualDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -275,6 +281,7 @@ private fun DashboardScreen() {
                             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                             setPrompt("Scan PC Agent QR code")
                             setBeepEnabled(false)
+                            setOrientationLocked(true)
                         }
                         qrLauncher.launch(opts)
                     }
@@ -326,14 +333,19 @@ private fun DashboardScreen() {
     }
 
     if (showSettingsDialog) {
-        AlertSettingsDialog(
+        SettingsFullScreen(
             current = thresholds,
-            onDismiss = { showSettingsDialog = false },
-            onSave = {
-                TelemetryRepository.saveThresholds(it)
-                showSettingsDialog = false
-            }
+            currentTheme = themeMode,
+            currentNotifPrefs = notifPrefs,
+            onThemeChange = { TelemetryRepository.saveThemeMode(it) },
+            onNotifChange = {
+                TelemetryRepository.saveNotificationPrefs(it)
+                TelemetryForegroundService.refreshNow(ctx)
+            },
+            onThresholdsChange = { TelemetryRepository.saveThresholds(it) },
+            onClose = { showSettingsDialog = false }
         )
+        return
     }
 }
 
@@ -587,43 +599,241 @@ private fun ManualPairDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AlertSettingsDialog(
+private fun SettingsFullScreen(
     current: AlertThresholds,
-    onDismiss: () -> Unit,
-    onSave: (AlertThresholds) -> Unit
+    currentTheme: AppThemeMode,
+    currentNotifPrefs: NotificationPrefs,
+    onThemeChange: (AppThemeMode) -> Unit,
+    onNotifChange: (NotificationPrefs) -> Unit,
+    onThresholdsChange: (AlertThresholds) -> Unit,
+    onClose: () -> Unit
 ) {
-    var enabled by remember { mutableStateOf(current.enabled) }
-    var gpuTemp by remember { mutableStateOf(current.maxGpuTempC.toFloat()) }
-    var cpuTemp by remember { mutableStateOf(current.maxCpuTempC.toFloat()) }
-    var gpuLoad by remember { mutableStateOf(current.maxGpuLoadPct.toFloat()) }
+    val inst = LocalInstrumentColors.current
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Alert thresholds") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Thermal alerts", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = enabled, onCheckedChange = { enabled = it })
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                ),
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                title = { Text("Settings", style = MaterialTheme.typography.titleMedium) },
+                actions = {
+                    TextButton(onClick = onClose) {
+                        Text("Done", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
-                Text("GPU temperature: ${gpuTemp.toInt()}°C", style = MaterialTheme.typography.labelMedium)
-                Slider(value = gpuTemp, onValueChange = { gpuTemp = it }, valueRange = 60f..100f)
-                Text("CPU temperature: ${cpuTemp.toInt()}°C", style = MaterialTheme.typography.labelMedium)
-                Slider(value = cpuTemp, onValueChange = { cpuTemp = it }, valueRange = 60f..105f)
-                Text("GPU load: ${gpuLoad.toInt()}%", style = MaterialTheme.typography.labelMedium)
-                Slider(value = gpuLoad, onValueChange = { gpuLoad = it }, valueRange = 50f..100f)
+            )
+        }
+    ) { pad ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .padding(horizontal = Space.lg)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Space.md)
+        ) {
+            // Appearance — switches live on tap
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, inst.hairline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(Space.lg),
+                    verticalArrangement = Arrangement.spacedBy(Space.md)
+                ) {
+                    Text("Appearance", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Space.sm)
+                    ) {
+                        AppThemeMode.entries.forEach { mode ->
+                            val selected = currentTheme == mode
+                            SelectablePill(
+                                label = mode.label,
+                                selected = selected,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onThemeChange(mode) }
+                            )
+                        }
+                    }
+                }
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                onSave(AlertThresholds(enabled, gpuTemp.toInt(), cpuTemp.toInt(), gpuLoad.toInt()))
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+
+            // Notification stats — compact 3x3 pill grid (replaces 9 stacked switches)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, inst.hairline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(Space.lg),
+                    verticalArrangement = Arrangement.spacedBy(Space.sm)
+                ) {
+                    Text("Notification stats", style = MaterialTheme.typography.titleSmall)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        SelectablePill("CPU °C", currentNotifPrefs.showCpuTemp, Modifier.weight(1f)) {
+                            onNotifChange(currentNotifPrefs.copy(showCpuTemp = !currentNotifPrefs.showCpuTemp))
+                        }
+                        SelectablePill("CPU %", currentNotifPrefs.showCpuUsage, Modifier.weight(1f)) {
+                            onNotifChange(currentNotifPrefs.copy(showCpuUsage = !currentNotifPrefs.showCpuUsage))
+                        }
+                        SelectablePill("GPU °C", currentNotifPrefs.showGpuTemp, Modifier.weight(1f)) {
+                            onNotifChange(currentNotifPrefs.copy(showGpuTemp = !currentNotifPrefs.showGpuTemp))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        SelectablePill("GPU %", currentNotifPrefs.showGpuUsage, Modifier.weight(1f)) {
+                            onNotifChange(currentNotifPrefs.copy(showGpuUsage = !currentNotifPrefs.showGpuUsage))
+                        }
+                        SelectablePill("Hotspot", currentNotifPrefs.showHotspot, Modifier.weight(1f)) {
+                            onNotifChange(currentNotifPrefs.copy(showHotspot = !currentNotifPrefs.showHotspot))
+                        }
+                        SelectablePill("Power", currentNotifPrefs.showPower, Modifier.weight(1f)) {
+                            onNotifChange(currentNotifPrefs.copy(showPower = !currentNotifPrefs.showPower))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        SelectablePill("VRAM", currentNotifPrefs.showVram, Modifier.weight(1f)) {
+                            onNotifChange(currentNotifPrefs.copy(showVram = !currentNotifPrefs.showVram))
+                        }
+                        SelectablePill("RAM", currentNotifPrefs.showRam, Modifier.weight(1f)) {
+                            onNotifChange(currentNotifPrefs.copy(showRam = !currentNotifPrefs.showRam))
+                        }
+                        SelectablePill("Fans", currentNotifPrefs.showFans, Modifier.weight(1f)) {
+                            onNotifChange(currentNotifPrefs.copy(showFans = !currentNotifPrefs.showFans))
+                        }
+                    }
+                }
+            }
+
+            // Thermal alerts — live sliders
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, inst.hairline)
+            ) {
+                Column(
+                    modifier = Modifier.padding(Space.lg),
+                    verticalArrangement = Arrangement.spacedBy(Space.sm)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Thermal alerts", style = MaterialTheme.typography.titleSmall)
+                        Switch(
+                            checked = current.enabled,
+                            onCheckedChange = { onThresholdsChange(current.copy(enabled = it)) }
+                        )
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = inst.hairline)
+
+                    ThresholdSliderRow(
+                        label = "GPU temperature",
+                        valueText = "${current.maxGpuTempC}°C",
+                        value = current.maxGpuTempC.toFloat(),
+                        range = 60f..100f,
+                        enabled = current.enabled
+                    ) { onThresholdsChange(current.copy(maxGpuTempC = it.toInt())) }
+
+                    ThresholdSliderRow(
+                        label = "CPU temperature",
+                        valueText = "${current.maxCpuTempC}°C",
+                        value = current.maxCpuTempC.toFloat(),
+                        range = 60f..105f,
+                        enabled = current.enabled
+                    ) { onThresholdsChange(current.copy(maxCpuTempC = it.toInt())) }
+
+                    ThresholdSliderRow(
+                        label = "GPU load",
+                        valueText = "${current.maxGpuLoadPct}%",
+                        value = current.maxGpuLoadPct.toFloat(),
+                        range = 50f..100f,
+                        enabled = current.enabled
+                    ) { onThresholdsChange(current.copy(maxGpuLoadPct = it.toInt())) }
+                }
+            }
+
+            Spacer(Modifier.height(Space.lg))
+        }
+    }
+}
+
+@Composable
+private fun SelectablePill(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val inst = LocalInstrumentColors.current
+    Surface(
+        modifier = modifier.height(42.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else inst.well,
+        border = if (selected) null else BorderStroke(1.dp, inst.hairline),
+        onClick = onClick
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                maxLines = 1,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThresholdSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit
+) {
+    val inst = LocalInstrumentColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else inst.mutedInk
+            )
+            Text(
+                valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else inst.mutedInk
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            enabled = enabled
+        )
+    }
 }

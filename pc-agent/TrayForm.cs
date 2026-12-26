@@ -97,10 +97,20 @@ public sealed class TrayForm : Form
         _btnClose.Click += (_, _) => HideToTray();
 
         _btnTunnel = MakeFlatButton(_tunnel.IsRunning ? "Stop Tunnel" : "Start Tunnel", 614, 12, 114, 26);
-        _btnTunnel.Click += (_, _) =>
+        _btnTunnel.Click += async (_, _) =>
         {
-            if (_tunnel.IsRunning) _tunnel.Stop();
-            else _tunnel.StartTunnel(_config.RemoteUrl);
+            if (_tunnel.IsRunning)
+            {
+                _tunnel.Stop();
+            }
+            else if (RemoteTunnelManager.FindCloudflaredPath() == null)
+            {
+                await PromptAndInstallCloudflaredAsync();
+            }
+            else
+            {
+                _tunnel.StartTunnel(_config.RemoteUrl);
+            }
         };
 
         // QR overlay controls (shown inside center console when _showQr is true)
@@ -147,7 +157,7 @@ public sealed class TrayForm : Form
         _btnCopy.Click += (_, _) =>
         {
             Clipboard.SetText(_config.BuildPairingPayload(activeRemoteUrl: _tunnel.PublicUrl));
-            _trayIcon.ShowBalloonTip(1500, "Copied", "Pairing payload copied to clipboard.", ToolTipIcon.Info);
+            _trayIcon?.ShowBalloonTip(1500, "Copied", "Pairing payload copied to clipboard.", ToolTipIcon.Info);
         };
 
         _btnRegen = MakeFlatButton("New Token", 692, 408, 100, 30);
@@ -208,6 +218,84 @@ public sealed class TrayForm : Form
             WindowState = FormWindowState.Minimized;
             ShowInTaskbar = false;
         }
+        else if (RemoteTunnelManager.FindCloudflaredPath() == null)
+        {
+            Shown += async (_, _) => await PromptFirstRunRemoteSetupAsync();
+        }
+    }
+
+    private async Task PromptFirstRunRemoteSetupAsync()
+    {
+        var flagPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "PcTempAgent",
+            "onboarding_shown.flag");
+        if (File.Exists(flagPath)) return;
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(flagPath)!);
+            File.WriteAllText(flagPath, DateTime.UtcNow.ToString("O"));
+        }
+        catch { }
+
+        await PromptAndInstallCloudflaredAsync();
+    }
+
+    private async Task PromptAndInstallCloudflaredAsync()
+    {
+        var msg =
+            "Choose how to connect your phone:\n\n" +
+            "• YES — Enable Temporary Remote Access (Recommended for 4G/5G):\n" +
+            "  Downloads official Cloudflare Tunnel (cloudflared.exe, ~35 MB) from GitHub\n" +
+            "  into %AppData%\\PcTempAgent\\cloudflared.exe.\n" +
+            "  No account or router setup needed. Uses encrypted HTTPS/WSS.\n" +
+            "  Note: The temporary trycloudflare.com URL resets when your PC restarts\n" +
+            "  (just re-scan the QR code).\n\n" +
+            "• NO — Stay on Local Wi-Fi only (no extra download).";
+
+        var choice = MessageBox.Show(
+            this,
+            msg,
+            "PC Temp Monitor — Remote Access Setup",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Information);
+
+        if (choice != DialogResult.Yes) return;
+
+        _btnTunnel.Enabled = false;
+        _btnTunnel.Text = "Downloading...";
+        var (ok, err) = await _tunnel.EnsureCloudflaredInstalledAsync(status =>
+        {
+            if (IsHandleCreated && !IsDisposed)
+                BeginInvoke(() =>
+                {
+                    _btnTunnel.Text = status.Contains('%') ? status.Split('(')[1].TrimEnd('.', ')') : "Downloading";
+                    _cockpit.Invalidate();
+                });
+        });
+        _btnTunnel.Enabled = true;
+
+        if (!ok)
+        {
+            _btnTunnel.Text = "Start Tunnel";
+            MessageBox.Show(
+                this,
+                $"Could not download cloudflared.exe:\n{err}\n\nYou can still use Local Wi-Fi or retry Start Tunnel later.",
+                "Remote Setup Failed",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
+        _tunnel.StartTunnel(_config.RemoteUrl);
+        _btnTunnel.Text = _tunnel.IsRunning ? "Stop Tunnel" : "Start Tunnel";
+        MessageBox.Show(
+            this,
+            "Cloudflare Tunnel installed.\n\nClick 'Pair QR' at the bottom and scan the QR code with your Android app to connect from anywhere.",
+            "Remote Access Ready",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
     }
 
     private void ToggleQrView()
