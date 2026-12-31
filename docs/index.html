@@ -3,65 +3,296 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PC Temp Monitor — Official App Page</title>
+  <title>PC Temp Monitor — Live Windows PC Telemetry for Android</title>
+  <meta name="description" content="Monitor live Windows CPU, GPU, hotspot, VRAM, power draw, RAM, and fan RPMs from Android over Wi-Fi or encrypted Cloudflare Quick Tunnel." />
   <style>
-    :root { --bg:#0e0f11; --surface:#16181c; --border:#2b3038; --text:#f3f4f6; --muted:#9ca3af; --accent:#34d399; }
+    :root {
+      --bg: #0e0f11;
+      --surface: #16181c;
+      --well: #1e2127;
+      --border: #2b3038;
+      --ink: #f3f4f6;
+      --muted: #9ca3af;
+      --cool: #34d399;
+      --blue: #60a5fa;
+      --warm: #f59e0b;
+    }
     * { box-sizing: border-box; }
-    body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
-    .wrap { max-width: 780px; margin: 0 auto; padding: 48px 20px 64px; }
-    header { margin-bottom: 32px; }
-    h1 { font-size: 2rem; margin: 0 0 8px; letter-spacing: -0.02em; }
-    .sub { color: var(--muted); margin: 0; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-bottom: 16px; }
-    h2 { font-size: 1.1rem; margin: 0 0 10px; }
-    ul { margin: 0; padding-left: 20px; color: var(--muted); }
-    li { margin-bottom: 6px; }
-    .btn { display: inline-block; background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 10px; text-decoration: none; font-weight: 600; margin-right: 10px; margin-top: 8px; }
-    .btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
-    footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 16px; }
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px; }
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; text-decoration: none; font-size: 1rem; letter-spacing: -0.01em; }
+    .brand svg { width: 28px; height: 28px; }
+    .nav-links { display: flex; gap: 20px; font-size: 0.9rem; color: var(--muted); }
+    .nav-links a { text-decoration: none; }
+    .nav-links a:hover { color: var(--ink); }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 40px;
+      align-items: center;
+      padding: 56px 0 48px;
+    }
+    h1 {
+      font-size: clamp(2rem, 4vw, 2.75rem);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      margin: 0 0 16px;
+      font-weight: 650;
+    }
+    .lead { color: var(--muted); font-size: 1.05rem; margin: 0 0 24px; max-width: 48ch; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 46px;
+      padding: 0 20px;
+      border-radius: 10px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    .btn-primary { background: var(--ink); color: var(--bg); }
+    .btn-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: var(--well); }
+
+    /* Instrument preview card */
+    .instrument {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+    }
+    .inst-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+    .inst-grid {
+      display: grid;
+      grid-template-columns: 1fr 1px 1fr;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .divider-v { background: var(--border); }
+    .metric-top { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .metric-val { font-size: 2.3rem; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin: 4px 0 8px; }
+    .bar { height: 4px; background: var(--well); border-radius: 2px; overflow: hidden; }
+    .bar > span { display: block; height: 100%; border-radius: 2px; }
+    .inst-bottom { display: flex; justify-content: space-between; padding-top: 14px; font-variant-numeric: tabular-nums; }
+    .inst-bottom div span { display: block; font-size: 0.72rem; color: var(--muted); }
+    .inst-bottom div strong { font-size: 0.92rem; font-weight: 600; }
+
+    section { padding: 40px 0; border-top: 1px solid var(--border); }
+    h2 { font-size: 1.35rem; letter-spacing: -0.02em; margin: 0 0 20px; font-weight: 600; }
+
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .step { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+    .step-num { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+    .step h3 { margin: 0 0 6px; font-size: 1rem; font-weight: 600; }
+    .step p { margin: 0; font-size: 0.9rem; color: var(--muted); }
+
+    .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 32px; }
+    .feat { padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .feat h3 { margin: 0 0 4px; font-size: 0.98rem; font-weight: 600; }
+    .feat p { margin: 0; font-size: 0.9rem; color: var(--muted); }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; font-size: 0.82rem; }
+    td strong { color: var(--ink); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 48px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    footer .links { display: flex; flex-wrap: wrap; gap: 18px; }
+    footer a { text-decoration: none; }
+    footer a:hover { color: var(--ink); }
+
+    @media (max-width: 760px) {
+      .hero { grid-template-columns: 1fr; padding: 36px 0; }
+      .steps { grid-template-columns: 1fr; }
+      .features { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <header>
-      <h1>PC Temp Monitor</h1>
-      <p class="sub">Real-time Windows PC hardware temperature and utilization telemetry for Android, developed by Nitro Gaming.</p>
-      <a class="btn" href="https://github.com/saieshdevidas/pc-temp-monitor/releases">Download Windows Agent</a>
-      <a class="btn btn-ghost" href="privacy.html">Privacy Policy</a>
-      <a class="btn btn-ghost" href="terms.html">Terms of Service</a>
-    </header>
+    <nav>
+      <a class="brand" href="./">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#1e2127" stroke="#2b3038"/>
+          <path d="M8.5 22a9.5 9.5 0 1 1 15 0" stroke="#f3f4f6" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M16 18l5-6" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="16" cy="18" r="2" fill="#f3f4f6"/>
+        </svg>
+        <span>PC Temp Monitor</span>
+      </a>
+      <div class="nav-links">
+        <a href="#setup">Setup</a>
+        <a href="#plans">Plans</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+      </div>
+    </nav>
 
-    <div class="card">
-      <h2>What it does</h2>
-      <ul>
-        <li>Monitors live CPU temperature &amp; load, GPU temperature, hotspot, VRAM, power draw, RAM usage, and fan RPMs.</li>
-        <li>Connects securely over your local Wi-Fi or optional encrypted Cloudflare Quick Tunnel (<code>*.trycloudflare.com</code>).</li>
-        <li>Silent ongoing Android notification with customizable stats and high-temperature alerts.</li>
-        <li>Optional Google Home integration (Plus &amp; Premium) to view room temperature and control your compatible air conditioner directly from the dashboard.</li>
-      </ul>
+    <div class="hero">
+      <div>
+        <h1>Live Windows PC thermals on your phone.</h1>
+        <p class="lead">Track CPU, GPU, hotspot, VRAM, power draw, memory, and fan speeds from Android—over local Wi-Fi or encrypted Cloudflare Quick Tunnel from anywhere.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://play.google.com/store/apps/details?id=com.pctempmonitor.app" target="_blank" rel="noopener">Get on Google Play</a>
+          <a class="btn btn-secondary" href="https://github.com/saieshdevidas/pc-temp-monitor/releases/latest" target="_blank" rel="noopener">Download PC Agent (Windows)</a>
+        </div>
+      </div>
+
+      <div class="instrument" aria-label="Sample telemetry readout">
+        <div class="inst-head">
+          <span>Sample readout</span>
+          <span>Live (LAN)</span>
+        </div>
+        <div class="inst-grid">
+          <div>
+            <div class="metric-top"><span>GPU</span><span style="color:var(--ink)">74%</span></div>
+            <div class="metric-val" style="color:var(--cool)">62°C</div>
+            <div class="bar"><span style="width:74%;background:var(--cool)"></span></div>
+          </div>
+          <div class="divider-v"></div>
+          <div>
+            <div class="metric-top"><span>CPU</span><span style="color:var(--ink)">38%</span></div>
+            <div class="metric-val" style="color:var(--warm)">66°C</div>
+            <div class="bar"><span style="width:38%;background:var(--warm)"></span></div>
+          </div>
+        </div>
+        <div class="inst-bottom">
+          <div><span>Hotspot</span><strong>71°C</strong></div>
+          <div><span>Power</span><strong>214 W</strong></div>
+          <div><span>VRAM</span><strong>6.4 / 12G</strong></div>
+          <div><span>RAM</span><strong>31%</strong></div>
+        </div>
+      </div>
     </div>
 
-    <div class="card">
-      <h2>Plans &amp; Billing</h2>
-      <ul>
-        <li><strong>Free:</strong> Local Wi-Fi &amp; temporary remote tunnel, 24-hour session pass, ad-supported.</li>
-        <li><strong>Plus (one-time purchase):</strong> Removes 24-hour limit &amp; bottom banner ad, unlocks Fan RPM &amp; Google Home control.</li>
-        <li><strong>Premium (annual subscription):</strong> Zero ads, all features, and permanent encrypted remote relay support.</li>
-      </ul>
-    </div>
+    <section id="setup">
+      <h2>Get started in three steps</h2>
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">Step 1</div>
+          <h3>Download Windows Agent</h3>
+          <p>Grab <code>PcTempAgent.exe</code> from <a href="https://github.com/saieshdevidas/pc-temp-monitor/releases/latest" target="_blank" rel="noopener">GitHub Releases</a> and run it as Administrator for sensor access.</p>
+        </div>
+        <div class="step">
+          <div class="step-num">Step 2</div>
+          <h3>Pick connection mode</h3>
+          <p>Stay on local Wi-Fi (no extra download) or enable one-click Cloudflare Quick Tunnel for encrypted 4G/5G access.</p>
+        </div>
+        <div class="step">
+          <div class="step-num">Step 3</div>
+          <h3>Scan QR once</h3>
+          <p>Click <strong>Pair QR</strong> in the PC agent cockpit and scan it in portrait mode from the Android app.</p>
+        </div>
+      </div>
+    </section>
 
-    <div class="card">
-      <h2>Support &amp; Contact</h2>
-      <p style="margin:0;color:var(--muted);">Questions, billing help, or data deletion requests: <a href="mailto:devidassaiesh@gmail.com">devidassaiesh@gmail.com</a></p>
-    </div>
+    <section>
+      <h2>What it includes</h2>
+      <div class="features">
+        <div class="feat">
+          <h3>Real-time sensors</h3>
+          <p>Reads AMD/Intel CPU and NVIDIA/AMD GPU temperatures, hotspot, VRAM, power draw, memory, and fan RPMs via LibreHardwareMonitorLib.</p>
+        </div>
+        <div class="feat">
+          <h3>Silent ongoing notification</h3>
+          <p>Pin live readings to your notification shade and choose which stats appear—CPU, GPU, hotspot, power, VRAM, RAM, or fan speeds.</p>
+        </div>
+        <div class="feat">
+          <h3>Dual-dial Windows cockpit</h3>
+          <p>Lightweight elevated tray app with live radial gauges, QR pairing view, and optional Task Scheduler auto-start.</p>
+        </div>
+        <div class="feat">
+          <h3>Optional Google Home climate</h3>
+          <p>Link your Google Home account on Plus or Premium to view room temperature and control a compatible air conditioner.</p>
+        </div>
+        <div class="feat">
+          <h3>Dark and light instrument UI</h3>
+          <p>Tabular numerals, direct-labeled 60-second thermal curves, and instant System, Dark, or Light theme switching.</p>
+        </div>
+        <div class="feat">
+          <h3>Private by design</h3>
+          <p>No account required for monitoring. Connections use Bearer token authentication and zero telemetry is stored on any server.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="plans">
+      <h2>Plans</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Plan</th>
+              <th>Price</th>
+              <th>Included</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Free</strong></td>
+              <td>₹0</td>
+              <td>Local Wi-Fi &amp; temporary Quick Tunnel, 24-hour session pass, ad-supported</td>
+            </tr>
+            <tr>
+              <td><strong>Plus</strong></td>
+              <td>₹50 one-time</td>
+              <td>No 24-hour limit, Fan RPM, Google Home AC &amp; room temp, 1 banner ad</td>
+            </tr>
+            <tr>
+              <td><strong>Premium</strong></td>
+              <td>₹199 / year</td>
+              <td>Zero ads, all features, permanent encrypted remote relay support</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <footer>
-      <span>&copy; 2026 Nitro Gaming</span>
-      <a href="privacy.html">Privacy Policy</a>
-      <a href="terms.html">Terms of Service</a>
-      <a href="https://github.com/saieshdevidas/pc-temp-monitor">GitHub</a>
+      <span>&copy; 2026 Nitro Gaming &middot; <a href="mailto:devidassaiesh@gmail.com">devidassaiesh@gmail.com</a></span>
+      <div class="links">
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="terms.html">Terms of Service</a>
+        <a href="https://github.com/saieshdevidas/pc-temp-monitor" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/saieshdevidas/pc-temp-monitor/releases/latest" target="_blank" rel="noopener">Releases</a>
+      </div>
     </footer>
   </div>
 </body>
